@@ -20,20 +20,26 @@ from typing import Iterable
 
 
 def _md(text: str) -> dict:
+    lines = text.strip("\n").splitlines()
+    # nbformat 约定：每个 source 字符串代表一行，行末带 '\n'（最后一行除外）
+    # 不补 '\n' 的版本在 Colab 上会失去换行，整段被串成一行
+    src = [ln + "\n" for ln in lines[:-1]] + [lines[-1]] if lines else []
     return {
         "cell_type": "markdown",
         "metadata": {},
-        "source": text.strip("\n").splitlines(),
+        "source": src,
     }
 
 
 def _code(text: str) -> dict:
+    lines = text.strip("\n").splitlines()
+    src = [ln + "\n" for ln in lines[:-1]] + [lines[-1]] if lines else []
     return {
         "cell_type": "code",
         "execution_count": None,
         "metadata": {},
         "outputs": [],
-        "source": text.strip("\n").splitlines(),
+        "source": src,
     }
 
 
