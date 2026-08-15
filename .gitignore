@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+
+# Virtual envs
+.venv/
+venv/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+
+# 项目特有
+checkpoints/
+mlx_model/
+*.pt
+*.bin
+*.safetensors
+
+# 训练日志
+logs/
+*.log
+wandb/
+
+# Colab 缓存
+.cache/
+
+# Day10 显存估算 CLI 导出
+out/
+
+# Pytest 缓存
+.pytest_cache/

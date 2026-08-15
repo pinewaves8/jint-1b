@@ -1,0 +1,1 @@
+claude --settings "$env:USERPROFILE\.claude\settings.minimax.json" code

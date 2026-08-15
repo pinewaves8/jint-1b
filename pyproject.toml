@@ -1,0 +1,40 @@
+[project]
+name = "jint-1b"
+version = "0.1.0"
+description = "1B 稠密 Transformer 基座，原生 PyTorch 手写，融合 DeepSeek V4 + Kimi K3 稠密核心创新 + 自研改良"
+requires-python = ">=3.10"
+
+dependencies = [
+    "torch>=2.4",
+    "accelerate>=0.30",
+    "bitsandbytes>=0.43",
+    "datasets>=2.20",
+    # transformers 仅用于工具类（Trainer、AutoTokenizer），不用于模型本体
+    "transformers>=4.40",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.5",
+]
+# 衔接阶段（Day16 后）使用：本地 Mac MLX 量化推理
+mlx = [
+    "mlx-lm",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["src*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

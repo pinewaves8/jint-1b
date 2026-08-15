@@ -1,0 +1,34 @@
+{
+  "_comment": "锁定 1B 稠密架构硬参数。Day5+ 起各模块会往里加字段（MLA 动态压缩倍率、分层 SWA 配置等）。修改任何字段前需用户明确授权 —— 见 CLAUDE.md 'Architecture' 段。",
+
+  "hidden_dim": 2048,
+  "num_layers": 26,
+  "num_query_heads": 32,
+  "num_kv_heads": 8,
+  "ffn_dim": 8704,
+  "native_context": 8192,
+  "rope_extrapolation_max": 32768,
+
+  "vocab_size": 32006,
+  "vocab_breakdown": {
+    "bpe_base": 32000,
+    "special_tokens": 6
+  },
+  "_special_tokens": [
+    "<|endoftext|>",
+    "<|sql_start|>",
+    "<|sql_end|>",
+    "<|sql_prefix|>",
+    "<|sql_middle|>",
+    "<|sql_suffix|>"
+  ],
+  "rms_norm_eps": 1e-6,
+  "tie_word_embeddings": false,
+
+  "residual_norm_placement": "pre_outside_residual",
+
+  "precision": {
+    "training": "bf16",
+    "inference_quant": ["int4", "int8"]
+  }
+}
