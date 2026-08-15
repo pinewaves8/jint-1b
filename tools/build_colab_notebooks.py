@@ -602,9 +602,9 @@ STAGE0_NB = [
 跑完且 Drive 上有 4 个产物 → `colab_pretrain_stage1.ipynb` Cell 3 自动加载。
 """
     ),
+    _md("## Cell 1 — 拉代码 + 装依赖"),
     _code(
         """
-# ===== Cell 1: 拉代码 + 装依赖 =====
 import os
 
 REPO_URL = "https://github.com/peter-woo/jint-1b.git"
@@ -622,9 +622,9 @@ if torch.cuda.is_available():
           f"VRAM={torch.cuda.get_device_properties(0).total_memory / 1e9:.1f} GB")
 """
     ),
+    _md("## Cell 2 — 挂 Drive + 约定路径"),
     _code(
         """
-# ===== Cell 2: 挂 Drive + 约定路径 =====
 from google.colab import drive
 drive.mount('/content/drive')
 
@@ -637,9 +637,9 @@ print(f"  tokenizer: {DRIVE_DATA}/tokenizer/")
 print(f"  bin:       {DRIVE_DATA}/bin/")
 """
     ),
+    _md("## Cell 3 — 下载 10K docs（HF 流式）"),
     _code(
         """
-# ===== Cell 3: 下载 10K docs（HF 流式）=====
 import os
 os.environ["HF_HUB_DOWNLOAD_TIMEOUT"] = "600"  # 10 min timeout
 
@@ -654,9 +654,9 @@ print("\\n=== raw.jsonl ===")
 !wc -l data/raw/raw.jsonl
 """
     ),
+    _md("## Cell 4 — 训练 BPE（CPU，单进程）"),
     _code(
         """
-# ===== Cell 4: 训练 BPE（CPU，单进程）=====
 # 11M tokens / 31944 merges，Colab CPU ~10~20 min
 # 输出：data/tokenizer/tokenizer.json (~10~15 MB) + smoke test
 !python -m tools.train_tokenizer --corpus data/raw/raw.jsonl --out data/tokenizer 2>&1 | tail -40
@@ -665,9 +665,9 @@ print("\\n=== tokenizer ===")
 !ls -lh data/tokenizer/
 """
     ),
+    _md("## Cell 5 — tokenize + pack（preprocess.py 完整管线）"),
     _code(
         """
-# ===== Cell 5: tokenize + pack（preprocess.py 完整管线）=====
 # 流程：quality filter → MinHash dedup → batch tokenize → pack to (N, 4096) uint16
 !mkdir -p data/bin
 
@@ -683,9 +683,9 @@ print("\\n=== bin ===")
 !ls -lh data/bin/
 """
     ),
+    _md("## Cell 6 — 预计算 sidecar（doc_lengths + source_labels）"),
     _code(
         """
-# ===== Cell 6: 预计算 sidecar（doc_lengths + source_labels）=====
 # doc_lengths: (N, 4096) float32，每 token 所属 doc 累计长度（EOS=32000 处归零）
 # source_labels: (N,) uint8，fineweb_edu=0
 !python -m tools.precompute_sidecars \\
@@ -699,9 +699,9 @@ print("\\n=== bin (含 sidecar) ===")
 !ls -lh data/bin/
 """
     ),
+    _md("## Cell 7 — 复制到 Drive + sanity check"),
     _code(
         """
-# ===== Cell 7: 复制到 Drive =====
 import shutil
 
 # 1) tokenizer（整个目录）
