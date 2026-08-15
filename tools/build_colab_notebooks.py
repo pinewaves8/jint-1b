@@ -94,7 +94,7 @@ DAY10_NB = [
 # ===== Cell 1: 拉代码 + 装依赖 =====
 import os, subprocess, sys
 
-REPO_URL = "https://github.com/peter-woo/jint-1b.git"  # ← 改成你的 repo
+REPO_URL = "https://github.com/pinewaves8/jint-1b.git"
 WORKDIR = "/content/jint-1b"
 
 if not os.path.isdir(WORKDIR):
@@ -343,7 +343,7 @@ STAGE1_NB = [
 # ===== Cell 1: 拉代码 + Drive 挂载（checkpoint 落 Drive，断线不丢）=====
 import os, subprocess
 
-REPO_URL = "https://github.com/peter-woo/jint-1b.git"
+REPO_URL = "https://github.com/pinewaves8/jint-1b.git"
 WORKDIR = "/content/jint-1b"
 DRIVE_CKPT = "/content/drive/MyDrive/jint-1b-checkpoints"
 
@@ -613,7 +613,7 @@ STAGE0_NB = [
         """
 import os
 
-REPO_URL = "https://github.com/peter-woo/jint-1b.git"
+REPO_URL = "https://github.com/pinewaves8/jint-1b.git"
 WORKDIR = "/content/jint-1b"
 
 if not os.path.isdir(WORKDIR):
