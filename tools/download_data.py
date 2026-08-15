@@ -197,11 +197,11 @@ def stream_filtered(
     ds = load_dataset(
         source.hf_path,
         name=source.hf_config,
-        split=list(source.splits),
+        split=source.splits[0] if len(source.splits) == 1 else list(source.splits),
         streaming=True,
     )
-    # load_dataset(split=tuple) 在 streaming 模式下返回 IterableDataset
-    # 多个 split 时会 concat
+    # 单 split 传 str（避免被当成多 split 拼接导致 ValueError）；
+    # 多 split 传 list（库会自动 concat）
 
     cumulative = 0
     for example in ds:

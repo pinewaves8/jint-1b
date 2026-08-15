@@ -1,4 +1,4 @@
-"""Build the two Colab notebooks as JSON .ipynb files.
+"""Build the Colab notebooks as JSON .ipynb files.
 
 Usage:
     python -m tools.build_colab_notebooks
@@ -6,6 +6,7 @@ Usage:
 Produces:
     notebooks/colab_day10_ablation.ipynb
     notebooks/colab_pretrain_stage1.ipynb
+    notebooks/colab_stage0_data.ipynb
 """
 
 from __future__ import annotations
@@ -420,29 +421,40 @@ scheduler = CosineWarmupScheduler(
 print(f"params: {sum(p.numel() for p in model.parameters()) / 1e9:.3f}B")
 
 # 数据：从 Drive sidecar 加载
-from src.data.dataset import SidecarDataset
-from src.data.sampler import LengthBinSampler
-from src.data.collate import PaddedCollator
+from src.data.dataset import PackedDataset
+from src.data.sampler import IndexedBatchSampler
+from src.data.collate import collate_packed_sequences
 
 # 约定 sidecar 路径与本地阶段 0 产物一致
 sidecar_files = sorted(
-    [f"{SIDECAR_DIR}/{f}" for f in os.listdir(SIDECAR_DIR) if f.endswith(".bin")]
+    [f"{SIDECAR_DIR}/{f}" for f in os.listdir(SIDECAR_DIR) if f.endswith(".npy")]
 )
 if not sidecar_files:
-    raise RuntimeError(f"未找到 sidecar（{SIDECAR_DIR}/*.bin）—— "
-                       "先在本地阶段 0 跑 preprocess --task tokenize")
+    raise RuntimeError(f"未找到 sidecar（{SIDECAR_DIR}/*.npy）—— "
+                       "先跑 colab_stage0_data.ipynb 生成 tokens.npy + sidecar")
 
-dataset = SidecarDataset(sidecar_files, seq_len=4096)
-sampler = LengthBinSampler(dataset, target_batch_size=8, micro_batch_size=2)
-collator = PaddedCollator(pad_token_id=0)
+# 找 bin + 配套 sidecar
+bin_path = next(f for f in sidecar_files if f.endswith("tokens.npy"))
+src_path = bin_path.replace("tokens.npy", "sidecar_src.npy")
+doc_path = bin_path.replace("tokens.npy", "sidecar_doc.npy")
+
+dataset = PackedDataset(
+    bin_path=bin_path,
+    src_path=src_path if os.path.exists(src_path) else None,
+    doc_path=doc_path if os.path.exists(doc_path) else None,
+)
+sampler = IndexedBatchSampler(dataset, batch_size=8, seed=42)
 
 # 简单 DataLoader（无 pin_memory num_workers 时 Colab 也跑得动）
 from torch.utils.data import DataLoader
 loader = DataLoader(
-    dataset, batch_sampler=sampler, collate_fn=collator,
+    dataset, batch_sampler=sampler, collate_fn=collate_packed_sequences,
     num_workers=0, pin_memory=False,
 )
 print(f"dataset: {len(dataset)} samples, sampler: {len(sampler)} batches")
+print(f"  bin:   {bin_path}")
+print(f"  src:   {src_path}")
+print(f"  doc:   {doc_path}")
 """
     ),
     _code(
@@ -548,6 +560,202 @@ print(f"\\n[resume] step {step_loaded} -> {final_step} 完成")
 ]
 
 
+# ===== Notebook 3: Stage 0 Data Pipeline =====
+
+
+STAGE0_NB = [
+    _md(
+        """
+# Day10 — Stage 0 数据管线（10K docs 冒烟 → Drive）
+
+## 目标
+
+在 Colab T4 端到端跑通：下载 → 训练 BPE → tokenize + pack → sidecar → Drive。
+
+产出落 Drive `MyDrive/jint-1b-data/`：
+- `tokenizer/tokenizer.json` — Day2 BPE（smoke 级：11M tokens 训出）
+- `bin/tokens.npy` — packed uint16 array (N, 4096)
+- `bin/sidecar_doc.npy` — 每 token 所属 doc 长度
+- `bin/sidecar_src.npy` — 每行 source_id（fineweb=0）
+
+## 配置（用户授权，对应 [[day10-colab-cutover-decisions]]）
+
+- 数据源：FineWeb-Edu sample-100BT
+- 文档数：10K（冒烟量；BPE 训练数据不够 production，但够验证管线）
+- seq_len：4096（estimator 13.85 GB FITS）
+
+## 耗时估算
+
+| Step | 估算时间 |
+|---|---|
+| Cell 2 git clone + pip | ~30 s |
+| Cell 3 Drive mount | ~10 s |
+| Cell 4 下载 10K docs | ~3~5 min |
+| Cell 5 训练 BPE（11M tokens, 31944 merges）| ~10~20 min |
+| Cell 6 preprocess（tokenize + pack + dedup）| ~3~5 min |
+| Cell 7 precompute sidecars（doc_lengths 扫描）| ~1~3 min |
+| Cell 8 复制到 Drive | ~30 s |
+| **合计** | **~25~35 min** |
+
+## 衔接
+
+跑完且 Drive 上有 4 个产物 → `colab_pretrain_stage1.ipynb` Cell 3 自动加载。
+"""
+    ),
+    _code(
+        """
+# ===== Cell 1: 拉代码 + 装依赖 =====
+import os
+
+REPO_URL = "https://github.com/peter-woo/jint-1b.git"
+WORKDIR = "/content/jint-1b"
+
+if not os.path.isdir(WORKDIR):
+    !git clone {REPO_URL} {WORKDIR} --depth 1
+%cd {WORKDIR}
+!pip install -e . --quiet
+
+import torch
+print(f"torch={torch.__version__}, CUDA={torch.cuda.is_available()}")
+if torch.cuda.is_available():
+    print(f"GPU={torch.cuda.get_device_name(0)}, "
+          f"VRAM={torch.cuda.get_device_properties(0).total_memory / 1e9:.1f} GB")
+"""
+    ),
+    _code(
+        """
+# ===== Cell 2: 挂 Drive + 约定路径 =====
+from google.colab import drive
+drive.mount('/content/drive')
+
+DRIVE_DATA = "/content/drive/MyDrive/jint-1b-data"
+os.makedirs(f"{DRIVE_DATA}/tokenizer", exist_ok=True)
+os.makedirs(f"{DRIVE_DATA}/bin", exist_ok=True)
+
+print(f"DRIVE_DATA = {DRIVE_DATA}")
+print(f"  tokenizer: {DRIVE_DATA}/tokenizer/")
+print(f"  bin:       {DRIVE_DATA}/bin/")
+"""
+    ),
+    _code(
+        """
+# ===== Cell 3: 下载 10K docs（HF 流式）=====
+import os
+os.environ["HF_HUB_DOWNLOAD_TIMEOUT"] = "600"  # 10 min timeout
+
+!mkdir -p data/raw
+
+# fineweb_edu = HuggingFaceFW/fineweb-edu sample-100BT
+# score >= 3.0 + min/max chars filter 由 download_data.py 自动应用
+!python -m tools.download_data --source fineweb_edu --max_docs 10000 --output_dir data/raw 2>&1 | tail -10
+
+print("\\n=== raw.jsonl ===")
+!ls -lh data/raw/raw.jsonl
+!wc -l data/raw/raw.jsonl
+"""
+    ),
+    _code(
+        """
+# ===== Cell 4: 训练 BPE（CPU，单进程）=====
+# 11M tokens / 31944 merges，Colab CPU ~10~20 min
+# 输出：data/tokenizer/tokenizer.json (~10~15 MB) + smoke test
+!python -m tools.train_tokenizer --corpus data/raw/raw.jsonl --out data/tokenizer 2>&1 | tail -40
+
+print("\\n=== tokenizer ===")
+!ls -lh data/tokenizer/
+"""
+    ),
+    _code(
+        """
+# ===== Cell 5: tokenize + pack（preprocess.py 完整管线）=====
+# 流程：quality filter → MinHash dedup → batch tokenize → pack to (N, 4096) uint16
+!mkdir -p data/bin
+
+!python -m tools.preprocess \\
+    --source fineweb_edu \\
+    --raw_jsonl data/raw/raw.jsonl \\
+    --tokenizer_path data/tokenizer/tokenizer.json \\
+    --output_dir data/bin \\
+    --seq_len 4096 \\
+    --num_workers 2 2>&1 | tail -20
+
+print("\\n=== bin ===")
+!ls -lh data/bin/
+"""
+    ),
+    _code(
+        """
+# ===== Cell 6: 预计算 sidecar（doc_lengths + source_labels）=====
+# doc_lengths: (N, 4096) float32，每 token 所属 doc 累计长度（EOS=32000 处归零）
+# source_labels: (N,) uint8，fineweb_edu=0
+!python -m tools.precompute_sidecars \\
+    --bin data/bin/tokens.npy \\
+    --source 0 \\
+    --eos_id 32000 \\
+    --doc_out data/bin/sidecar_doc.npy \\
+    --src_out data/bin/sidecar_src.npy 2>&1 | tail -20
+
+print("\\n=== bin (含 sidecar) ===")
+!ls -lh data/bin/
+"""
+    ),
+    _code(
+        """
+# ===== Cell 7: 复制到 Drive =====
+import shutil
+
+# 1) tokenizer（整个目录）
+shutil.rmtree(f"{DRIVE_DATA}/tokenizer", ignore_errors=True)
+shutil.copytree("data/tokenizer", f"{DRIVE_DATA}/tokenizer")
+print(f"[copy] tokenizer/ → {DRIVE_DATA}/tokenizer/")
+
+# 2) bin 4 个文件
+copied = []
+for fn in ["tokens.npy", "sidecar_doc.npy", "sidecar_src.npy", "preprocess_summary.json"]:
+    src = f"data/bin/{fn}"
+    if os.path.exists(src):
+        shutil.copy(src, f"{DRIVE_DATA}/bin/{fn}")
+        copied.append(fn)
+        print(f"[copy] {fn} → {DRIVE_DATA}/bin/")
+
+# 3) 验证
+print(f"\\n=== Drive 最终内容 ===")
+print(f"{DRIVE_DATA}/tokenizer/:")
+!ls -lh {DRIVE_DATA}/tokenizer/
+print(f"\\n{DRIVE_DATA}/bin/:")
+!ls -lh {DRIVE_DATA}/bin/
+
+# 4) sanity：sidecar.shape 与 bin.shape 对齐
+import numpy as np
+bin_arr = np.load(f"{DRIVE_DATA}/bin/tokens.npy", mmap_mode="r")
+doc_arr = np.load(f"{DRIVE_DATA}/bin/sidecar_doc.npy", mmap_mode="r")
+src_arr = np.load(f"{DRIVE_DATA}/bin/sidecar_src.npy", mmap_mode="r")
+print(f"\\n[sanity] tokens: {bin_arr.shape} {bin_arr.dtype}")
+print(f"[sanity] doc:    {doc_arr.shape} {doc_arr.dtype}")
+print(f"[sanity] src:    {src_arr.shape} {src_arr.dtype} (unique={np.unique(src_arr).tolist()})")
+assert bin_arr.shape[0] == doc_arr.shape[0] == src_arr.shape[0], "N 不一致"
+assert bin_arr.shape[1] == doc_arr.shape[1], "L 不一致"
+print(f"\\n[OK] 4 文件已落 Drive，shape 一致")
+"""
+    ),
+    _md(
+        """
+## 验收清单
+
+- [ ] Cell 4 输出 `tokenizer.json` ~10~15 MB，smoke roundtrip 通过
+- [ ] Cell 5 输出 `tokens.npy` ~20 MB（10K docs / 4096 seq_len，~10M tokens × 2 bytes）
+- [ ] Cell 6 输出 `sidecar_doc.npy` (N, 4096) float32 + `sidecar_src.npy` (N,) uint8
+- [ ] Cell 7 复制成功，Drive 4 个文件都在；sanity check shape 一致
+- [ ] Drive 路径：`/content/drive/MyDrive/jint-1b-data/`
+
+## 通过后
+
+直接打开 `colab_pretrain_stage1.ipynb`，Cell 3 自动从 Drive 加载 sidecar 跑 50 step 冒烟。
+"""
+    ),
+]
+
+
 def build() -> None:
     nb_dir = Path(__file__).resolve().parent.parent / "notebooks"
     nb_dir.mkdir(parents=True, exist_ok=True)
@@ -561,6 +769,11 @@ def build() -> None:
     p2.write_text(json.dumps(_wrap_nb(STAGE1_NB), indent=1, ensure_ascii=False),
                   encoding="utf-8")
     print(f"wrote {p2}")
+
+    p3 = nb_dir / "colab_stage0_data.ipynb"
+    p3.write_text(json.dumps(_wrap_nb(STAGE0_NB), indent=1, ensure_ascii=False),
+                  encoding="utf-8")
+    print(f"wrote {p3}")
 
 
 if __name__ == "__main__":
